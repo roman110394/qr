@@ -12,6 +12,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Телепорт в мессенджер 🚀</title>
   <link rel="stylesheet" href="style.css">
+
+  <style>
+    body.proxy-page { box-sizing:border-box; min-height:100dvh; overflow:auto; }
+    .proxy-page .card { box-sizing:border-box; max-width:440px; flex:none; }
+    .proxy-panel { text-align:left; margin:16px 0; }
+    .proxy-panel [hidden], .proxy-page .btn[hidden] { display:none; }
+    .proxy-panel label { display:block; margin-bottom:8px; font-size:14px; }
+    .proxy-panel textarea,.proxy-panel input { box-sizing:border-box; width:100%; padding:12px; border:1px solid #475569; border-radius:12px; background:#0f172a; color:#f8fafc; font:inherit; font-size:16px; user-select:text; }
+    .proxy-panel textarea { resize:vertical; }
+    .proxy-panel .btn { width:100%; margin-top:12px; font-size:15px; }
+    .proxy-secondary { background:#334155; }
+    .proxy-panel p { margin:12px 0; overflow-wrap:anywhere; }
+    .proxy-home { display:block; text-align:center; margin-top:16px; color:#94a3b8; }
+    .proxy-page .btn-wrap .btn { max-width:100%; box-sizing:border-box; font-size:16px; }
+  </style>
 </head>
 <body>
   <!-- Привет, исследователь кода! Другие проекты: https://github.com -->
@@ -34,6 +49,73 @@
   <script>
     console.log('%c🛸 Секретный шлюз! Другие проекты: на https://github.com/roman110394', 'color:#38bdf8;font-size:14px;font-weight:bold;');
 
+
+    // Proxy links are decoded locally; only Telegram receives the proxy settings.
+    window.addEventListener('hashchange', () => location.reload());
+    const proxyHandled = (() => {
+      const query = new URLSearchParams(location.search);
+      const fragment = new URLSearchParams(location.hash.slice(1));
+      const incoming = fragment.get('proxy') || query.get('proxy');
+      if (!incoming && (query.has('tg') || query.has('wa'))) return false;
+
+      document.body.classList.add('proxy-page');
+      const title = document.getElementById('title'), desc = document.getElementById('desc');
+      const button = document.getElementById('btn');
+      document.getElementById('icon').textContent = '✈️';
+      document.getElementById('secret').textContent = 'Настройки передаются установленному Telegram после нажатия кнопки.';
+      const panel = document.createElement('div');
+      panel.className = 'proxy-panel';
+      panel.innerHTML = '<form id="proxy-form"><label for="proxy-source">Ссылка на прокси Telegram</label><textarea id="proxy-source" rows="3" maxlength="4096" placeholder="tg://proxy?server=…&port=…&secret=…" required spellcheck="false"></textarea><button class="btn" type="submit">Создать ссылку</button></form><p id="proxy-message" role="status" aria-live="polite"></p><div id="proxy-result" hidden><label for="proxy-share">Ссылка для отправки</label><input id="proxy-share" readonly aria-label="Ссылка для отправки"><button class="btn proxy-secondary" id="proxy-copy" type="button">Скопировать ссылку</button></div><a class="proxy-home" href="' + location.pathname + '">Создать другую ссылку</a>';
+      desc.after(panel);
+      const form = panel.querySelector('form'), input = panel.querySelector('textarea');
+      const result = panel.querySelector('#proxy-result'), share = panel.querySelector('#proxy-share');
+      const message = panel.querySelector('#proxy-message');
+      button.hidden = true;
+      title.textContent = 'Телепорт для прокси';
+      desc.textContent = 'Вставьте ссылку tg://proxy или t.me/proxy и получите ссылку, которая откроется через этот сайт.';
+
+      function parse(value) {
+        let url;
+        try { url = new URL(value.trim()); } catch (_) { throw new Error('Вставьте полную ссылку tg://proxy или https://t.me/proxy.'); }
+        const isTG = url.protocol === 'tg:' && url.hostname === 'proxy' && (url.pathname === '' || url.pathname === '/');
+        const isWeb = url.protocol === 'https:' && url.hostname === 't.me' && url.pathname.replace(/\/$/, '') === '/proxy';
+        if ((!isTG && !isWeb) || url.username || url.password || url.port || url.hash) throw new Error('Поддерживаются только ссылки на прокси Telegram.');
+        for (const name of ['server', 'port', 'secret']) if (url.searchParams.getAll(name).length !== 1) throw new Error('В ссылке должны быть server, port и secret без повторов.');
+        const server = url.searchParams.get('server'), port = url.searchParams.get('port'), secret = url.searchParams.get('secret');
+        if (!server || server.length > 253 || !/^[a-z0-9.:[\]-]+$/i.test(server)) throw new Error('Проверьте адрес сервера.');
+        if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Порт должен быть от 1 до 65535.');
+        if (!/^[a-f0-9]{32,1024}$/i.test(secret) || secret.length % 2) throw new Error('Проверьте secret: нужна шестнадцатеричная строка чётной длины.');
+        const params = new URLSearchParams({ server, port, secret });
+        return { target: 'tg://proxy?' + params.toString(), server, port };
+      }
+      function show(value) {
+        result.hidden = true; button.hidden = true; button.removeAttribute('href');
+        message.textContent = '';
+        try {
+          const proxy = parse(value);
+          const link = new URL(location.href); link.search = ''; link.hash = new URLSearchParams({ proxy: proxy.target }).toString();
+          share.value = link.href; result.hidden = false;
+          button.href = proxy.target; button.textContent = 'Подключить прокси в Telegram'; button.hidden = false;
+          message.textContent = 'Сервер ' + proxy.server + ' · порт ' + proxy.port;
+          return true;
+        } catch (error) { message.textContent = error.message; return false; }
+      }
+      form.addEventListener('submit', event => { event.preventDefault(); show(input.value); });
+      input.addEventListener('input', () => { result.hidden = true; button.hidden = true; button.removeAttribute('href'); message.textContent = ''; });
+      panel.querySelector('#proxy-copy').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(share.value); message.textContent = 'Ссылка скопирована'; }
+        catch (_) { share.focus(); share.select(); message.textContent = 'Скопируйте выделенную ссылку.'; }
+      });
+      share.addEventListener('click', () => share.select());
+      if (incoming) {
+        input.value = incoming;
+        title.textContent = 'Прокси для Telegram';
+        desc.textContent = 'Нажмите кнопку ниже и подтвердите подключение в Telegram. Работоспособность сервера эта страница не проверяет.';
+        if (show(incoming)) form.hidden = true;
+      }
+      return true;
+    })();
+
     const p = new URLSearchParams(location.search);
     const tg = p.get('tg'), wa = p.get('wa');
     const card = document.getElementById('card'), btn = document.getElementById('btn');
@@ -51,7 +133,7 @@
       setTimeout(() => el.remove(), 900);
     }
 
-    if (tg) {
+    if (!proxyHandled && tg) {
       const url = 'tg://resolve?phone=' + tg;
       icon.textContent = '✈️';
       title.textContent = 'Летим в Telegram!';
@@ -59,7 +141,7 @@
       btn.textContent = 'Открыть в Telegram';
       btn.href = url;
       location.href = url;
-    } else if (wa) {
+    } else if (!proxyHandled && wa) {
       const url = 'whatsapp://send?phone=' + wa;
       icon.textContent = '💬';
       title.textContent = 'Прыгаем в WhatsApp!';
@@ -68,7 +150,7 @@
       btn.classList.add('btn-wa');
       btn.href = url;
       location.href = url;
-    } else {
+    } else if (!proxyHandled) {
       let dodges = 0, stage = 'dodge', coins = 0;
       const maxDodges = 3, goal = 15;
       const dodgePhrases = ['Не поймаешь! 😜', 'Почти! 🏃‍♂️', 'Ой, мимо! ⚡'];
@@ -162,3 +244,4 @@
   </script>
 </body>
 </html>
+
