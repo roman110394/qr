@@ -110,8 +110,12 @@
       if (incoming) {
         input.value = incoming;
         title.textContent = 'Прокси для Telegram';
-        desc.textContent = 'Нажмите кнопку ниже и подтвердите подключение в Telegram. Работоспособность сервера эта страница не проверяет.';
-        if (show(incoming)) form.hidden = true;
+        desc.textContent = 'Открываем Telegram… Подтвердите подключение в приложении. Если переход не сработал, нажмите кнопку ниже.';
+        if (show(incoming)) {
+          form.hidden = true;
+          const target = button.href;
+          setTimeout(() => { location.href = target; }, 150);
+        }
       }
       return true;
     })();
