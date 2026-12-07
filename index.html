@@ -55,8 +55,18 @@
     const proxyHandled = (() => {
       const query = new URLSearchParams(location.search);
       const fragment = new URLSearchParams(location.hash.slice(1));
-      const incoming = fragment.get('proxy') || query.get('proxy');
-      if (!incoming && (query.has('tg') || query.has('wa'))) return false;
+      let incoming = fragment.get('proxy') || query.get('proxy');
+      let invalidPayload = false;
+      if (fragment.has('p')) {
+        try {
+          const encoded = fragment.get('p');
+          if (!encoded || encoded.length > 4096 || !/^[a-zA-Z0-9_-]+$/.test(encoded)) throw new Error();
+          const values = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')));
+          if (!Array.isArray(values) || values.length !== 3 || values.some(value => typeof value !== 'string')) throw new Error();
+          incoming = 'tg://proxy?' + new URLSearchParams({ server: values[0], port: values[1], secret: values[2] }).toString();
+        } catch (_) { incoming = null; invalidPayload = true; }
+      }
+      if (!incoming && !invalidPayload && (query.has('tg') || query.has('wa'))) return false;
 
       document.body.classList.add('proxy-page');
       const title = document.getElementById('title'), desc = document.getElementById('desc');
@@ -86,14 +96,15 @@
         if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Порт должен быть от 1 до 65535.');
         if (!/^[a-f0-9]{32,1024}$/i.test(secret) || secret.length % 2) throw new Error('Проверьте secret: нужна шестнадцатеричная строка чётной длины.');
         const params = new URLSearchParams({ server, port, secret });
-        return { target: 'tg://proxy?' + params.toString(), server, port };
+        return { target: 'tg://proxy?' + params.toString(), server, port, secret };
       }
       function show(value) {
         result.hidden = true; button.hidden = true; button.removeAttribute('href');
         message.textContent = '';
         try {
           const proxy = parse(value);
-          const link = new URL(location.href); link.search = ''; link.hash = new URLSearchParams({ proxy: proxy.target }).toString();
+          const encoded = btoa(JSON.stringify([proxy.server, proxy.port, proxy.secret])).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          const link = new URL(location.href); link.search = ''; link.hash = 'p=' + encoded;
           share.value = link.href; result.hidden = false;
           button.href = proxy.target; button.textContent = 'Подключить прокси в Telegram'; button.hidden = false;
           message.textContent = 'Сервер ' + proxy.server + ' · порт ' + proxy.port;
@@ -107,6 +118,7 @@
         catch (_) { share.focus(); share.select(); message.textContent = 'Скопируйте выделенную ссылку.'; }
       });
       share.addEventListener('click', () => share.select());
+      if (invalidPayload) message.textContent = 'Ссылка повреждена. Вставьте исходную ссылку на прокси и создайте новую.';
       if (incoming) {
         input.value = incoming;
         title.textContent = 'Прокси для Telegram';
